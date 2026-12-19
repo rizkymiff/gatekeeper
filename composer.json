@@ -1,0 +1,78 @@
+{
+    "name": "rizkymiff/gatekeeper",
+    "description": "Zero-dependency PHP 8.2+ generic inbound webhook signature guard and failover-safe, mark-on-success replay-cache with native bridges for Laravel (Octane-safe), Symfony, CodeIgniter 4, and PSR-15.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "webhook",
+        "signature",
+        "hmac",
+        "ed25519",
+        "replay-protection",
+        "laravel",
+        "octane",
+        "symfony",
+        "codeigniter4",
+        "psr-15",
+        "security"
+    ],
+    "authors": [
+        {
+            "name": "Achmad Miftahul Rizqi",
+            "email": "41412734+rizkymiff@users.noreply.github.com",
+            "homepage": "https://github.com/rizkymiff"
+        }
+    ],
+    "require": {
+        "php": "^8.2"
+    },
+    "require-dev": {
+        "codeigniter4/framework": "^4.5",
+        "illuminate/cache": "^10.0|^11.0|^12.0",
+        "illuminate/http": "^10.0|^11.0|^12.0",
+        "illuminate/support": "^10.0|^11.0|^12.0",
+        "nyholm/psr7": "^1.8",
+        "phpstan/phpstan": "^2.0",
+        "phpunit/phpunit": "^11.0",
+        "psr/http-factory": "^1.0",
+        "psr/http-server-middleware": "^1.0",
+        "psr/simple-cache": "^3.0",
+        "symfony/cache": "^6.4|^7.0",
+        "symfony/http-kernel": "^6.4|^7.0",
+        "symfony/lock": "^6.4|^7.0"
+    },
+    "suggest": {
+        "ext-openssl": "Required to use AsymmetricVerifier (RSA/ECDSA).",
+        "ext-sodium": "Required to use Ed25519Verifier.",
+        "psr/simple-cache": "Required to use Psr16ReplayStore.",
+        "psr/http-server-middleware": "Required to use the PSR-15 WebhookGuardMiddleware.",
+        "illuminate/http": "Required to use the Laravel bridge.",
+        "symfony/http-kernel": "Required to use the Symfony bridge.",
+        "codeigniter4/framework": "Required to use the CodeIgniter 4 bridge."
+    },
+    "autoload": {
+        "psr-4": {
+            "RizkyMiff\\Gatekeeper\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "RizkyMiff\\Gatekeeper\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "RizkyMiff\\Gatekeeper\\Bridge\\Laravel\\GatekeeperServiceProvider"
+            ]
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "analyse": "phpstan analyse"
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable"
+}
