@@ -47,11 +47,16 @@ final readonly class Psr16ReplayStore implements ReplayStoreInterface
             if (!$stored) {
                 throw new ReplayStoreException('Failed to commit replay key to PSR-16 cache.');
             }
-            $this->cache->delete($this->lockKey($key));
         } catch (ReplayStoreException $e) {
             throw $e;
         } catch (Throwable $e) {
             throw new ReplayStoreException('Replay store error during commit: ' . $e->getMessage(), 0, $e);
+        }
+
+        try {
+            $this->cache->delete($this->lockKey($key));
+        } catch (Throwable) {
+            // Best-effort lock cleanup after seen key is already committed.
         }
     }
 

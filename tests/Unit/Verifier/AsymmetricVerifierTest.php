@@ -112,4 +112,36 @@ final class AsymmetricVerifierTest extends TestCase
         $this->expectException(ConfigurationException::class);
         new AsymmetricVerifier(publicKeys: 'not-a-pem', signatureHeader: 'X-Sig');
     }
+
+    public function testCanonicalizesSignatureToPreventReplayBypass(): void
+    {
+        $rsa = self::generateRsaKeyPair();
+        $body = '{"event":"canonical"}';
+        $sig = '';
+        self::assertTrue(openssl_sign($body, $sig, $rsa['private'], OPENSSL_ALGO_SHA256));
+
+        $b64Verifier = new AsymmetricVerifier(publicKeys: $rsa['publicPem'], signatureHeader: 'X-Sig', encoding: 'base64');
+        $canonicalB64 = base64_encode($sig);
+        $spacedB64 = substr($canonicalB64, 0, 10) . " \n " . substr($canonicalB64, 10);
+
+        $r1 = $b64Verifier->verify(new WebhookRequest($body, ['X-Sig' => $canonicalB64]));
+        $r2 = $b64Verifier->verify(new WebhookRequest($body, ['X-Sig' => $spacedB64]));
+        self::assertTrue($r1->valid);
+        self::assertTrue($r2->valid);
+        self::assertSame($r1->signature, $r2->signature);
+
+        $hexVerifier = new AsymmetricVerifier(publicKeys: $rsa['publicPem'], signatureHeader: 'X-Sig', encoding: 'hex');
+        $rHex1 = $hexVerifier->verify(new WebhookRequest($body, ['X-Sig' => strtolower(bin2hex($sig))]));
+        $rHex2 = $hexVerifier->verify(new WebhookRequest($body, ['X-Sig' => strtoupper(bin2hex($sig))]));
+        self::assertTrue($rHex1->valid);
+        self::assertTrue($rHex2->valid);
+        self::assertSame($rHex1->signature, $rHex2->signature);
+    }
+
+    public function testRejectsInvalidAlgorithmWithConfigurationException(): void
+    {
+        $rsa = self::generateRsaKeyPair();
+        $this->expectException(ConfigurationException::class);
+        new AsymmetricVerifier(publicKeys: $rsa['publicPem'], signatureHeader: 'X-Sig', algorithm: 'not_a_real_algo');
+    }
 }

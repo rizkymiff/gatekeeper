@@ -16,15 +16,19 @@ use RizkyMiff\Gatekeeper\Exception\VerificationFailedException;
 use RizkyMiff\Gatekeeper\VerificationResult;
 use RizkyMiff\Gatekeeper\WebhookGuard;
 use RizkyMiff\Gatekeeper\WebhookRequest;
+use WeakMap;
 
 final class WebhookGuardFilter implements FilterInterface
 {
-    /** @var array<int, array{0: WebhookGuard, 1: VerificationResult}> */
-    private array $pending = [];
+    /** @var WeakMap<RequestInterface, array{0: WebhookGuard, 1: VerificationResult}> */
+    private WeakMap $pending;
 
     public function __construct(
         private readonly ?GatekeeperConfig $config = null,
     ) {
+        /** @var WeakMap<RequestInterface, array{0: WebhookGuard, 1: VerificationResult}> $map */
+        $map = new WeakMap();
+        $this->pending = $map;
     }
 
     /**
@@ -38,7 +42,7 @@ final class WebhookGuardFilter implements FilterInterface
 
         try {
             $result = $guard->begin(self::toWebhookRequest($request));
-            $this->pending[spl_object_id($request)] = [$guard, $result];
+            $this->pending[$request] = [$guard, $result];
 
             return null;
         } catch (VerificationFailedException $e) {
@@ -70,13 +74,12 @@ final class WebhookGuardFilter implements FilterInterface
      */
     public function after(RequestInterface $request, ResponseInterface $response, $arguments = null): ?ResponseInterface
     {
-        $id = spl_object_id($request);
-        if (!isset($this->pending[$id])) {
+        if (!isset($this->pending[$request])) {
             return null;
         }
 
-        [$guard, $result] = $this->pending[$id];
-        unset($this->pending[$id]);
+        [$guard, $result] = $this->pending[$request];
+        unset($this->pending[$request]);
 
         $status = $response->getStatusCode();
         if ($status >= 200 && $status < 300) {
@@ -126,7 +129,7 @@ final class WebhookGuardFilter implements FilterInterface
             rawBody: $rawBody,
             headers: $headers,
             method: $request->getMethod(),
-            uri: '',
+            uri: (string) $request->getUri(),
         );
     }
 }

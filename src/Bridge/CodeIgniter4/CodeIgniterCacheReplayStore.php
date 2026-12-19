@@ -50,11 +50,16 @@ final readonly class CodeIgniterCacheReplayStore implements ReplayStoreInterface
             if (!$this->cache->save($this->seenKey($key), 1, max(1, $ttlSeconds))) {
                 throw new ReplayStoreException('Failed to commit replay key to CodeIgniter cache.');
             }
-            $this->cache->delete($this->lockKey($key));
         } catch (ReplayStoreException $e) {
             throw $e;
         } catch (Throwable $e) {
             throw new ReplayStoreException('CodeIgniter replay store error during commit: ' . $e->getMessage(), 0, $e);
+        }
+
+        try {
+            $this->cache->delete($this->lockKey($key));
+        } catch (Throwable) {
+            // Best-effort lock cleanup after seen key is already committed.
         }
     }
 

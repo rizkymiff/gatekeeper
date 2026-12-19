@@ -55,5 +55,11 @@ final class DefaultReplayKeyResolverTest extends TestCase
 
         $noFallback = new DefaultReplayKeyResolver(fallbackToSignature: false);
         self::assertNull($noFallback->resolve($req, VerificationResult::passed(timestamp: 1700000000, signature: 'sig')));
+
+        // Unsigned proxy header X-Request-Id is NOT trusted by default
+        $reqWithProxyId = new WebhookRequest('{"a":1}', ['X-Request-Id' => 'proxy-123']);
+        $key = $resolver->resolve($reqWithProxyId, VerificationResult::passed(timestamp: 1700000000, signature: 'sig_abc'));
+        self::assertNotNull($key);
+        self::assertStringStartsWith('sig:', $key);
     }
 }

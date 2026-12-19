@@ -54,6 +54,27 @@ final readonly class AsymmetricVerifier implements VerifierInterface
             throw new ConfigurationException('Timestamp tolerance seconds must be >= 0.');
         }
 
+        if (is_string($this->algorithm)) {
+            $methods = openssl_get_md_methods(true);
+            if (!in_array($this->algorithm, $methods, true) && !in_array(strtolower($this->algorithm), $methods, true)) {
+                throw new ConfigurationException(sprintf('Unsupported OpenSSL digest algorithm "%s".', $this->algorithm));
+            }
+        } else {
+            $validIntAlgos = [
+                OPENSSL_ALGO_SHA1,
+                OPENSSL_ALGO_SHA224,
+                OPENSSL_ALGO_SHA256,
+                OPENSSL_ALGO_SHA384,
+                OPENSSL_ALGO_SHA512,
+                OPENSSL_ALGO_MD5,
+                OPENSSL_ALGO_MD4,
+                OPENSSL_ALGO_RMD160,
+            ];
+            if (!in_array($this->algorithm, $validIntAlgos, true)) {
+                throw new ConfigurationException(sprintf('Unsupported OpenSSL digest algorithm constant "%d".', $this->algorithm));
+            }
+        }
+
         $list = is_array($publicKeys) ? array_values($publicKeys) : [$publicKeys];
         $loaded = [];
         foreach ($list as $pem) {
@@ -129,12 +150,23 @@ final readonly class AsymmetricVerifier implements VerifierInterface
             }
 
             foreach ($this->publicKeys as $publicKey) {
-                if (openssl_verify($payload, $binarySig, $publicKey, $this->algorithm) === 1) {
+                $verified = openssl_verify($payload, $binarySig, $publicKey, $this->algorithm);
+                if ($verified === 1) {
+                    $canonical = $this->encoding === 'hex'
+                        ? strtolower(bin2hex($binarySig))
+                        : base64_encode($binarySig);
+
                     return VerificationResult::passed(
                         timestamp: $parsedTimestamp,
-                        signature: $candidate,
+                        signature: $canonical,
                         metadata: ['algorithm' => $this->algorithm],
                     );
+                }
+
+                if ($verified === -1) {
+                    while (openssl_error_string() !== false) {
+                        // Drain OpenSSL error queue in long-running workers.
+                    }
                 }
             }
         }

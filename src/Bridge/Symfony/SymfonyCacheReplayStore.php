@@ -30,18 +30,29 @@ final class SymfonyCacheReplayStore implements ReplayStoreInterface
     public function acquireLock(string $key, int $ttlSeconds): bool
     {
         try {
-            if ($this->pool->hasItem($this->seenKey($key))) {
-                return false;
-            }
-
             if ($this->lockFactory !== null) {
                 $lock = $this->lockFactory->createLock($this->lockKey($key), (float) max(1, $ttlSeconds), false);
                 if (!$lock->acquire(false)) {
                     return false;
                 }
+
+                // Post-lock check closes the commit-vs-acquire race window.
+                if ($this->pool->hasItem($this->seenKey($key))) {
+                    try {
+                        $lock->release();
+                    } catch (Throwable) {
+                    }
+
+                    return false;
+                }
+
                 $this->activeLocks[$key] = $lock;
 
                 return true;
+            }
+
+            if ($this->pool->hasItem($this->seenKey($key))) {
+                return false;
             }
 
             $lockKey = $this->lockKey($key);
@@ -73,11 +84,16 @@ final class SymfonyCacheReplayStore implements ReplayStoreInterface
             if (!$this->pool->save($item)) {
                 throw new ReplayStoreException('Failed to commit replay key to Symfony cache pool.');
             }
-            $this->releaseLock($key);
         } catch (ReplayStoreException $e) {
             throw $e;
         } catch (Throwable $e) {
             throw new ReplayStoreException('Symfony replay store error during commit: ' . $e->getMessage(), 0, $e);
+        }
+
+        try {
+            $this->releaseLock($key);
+        } catch (Throwable) {
+            // Best-effort lock cleanup after seen key is already committed.
         }
     }
 

@@ -122,6 +122,11 @@ If a webhook returns `200 OK` due to a controller bug and you later ask the prov
    $guard->replayStore()?->forget('id:' . hash('sha256', 'webhook-id:evt_12345'));
    ```
 
+### Security & Concurrency Notes
+
+- **Delivery ID headers (`DefaultReplayKeyResolver`):** Only configure `idHeaders` that your webhook provider includes in its signed payload. If your provider signs only the body/timestamp and not `Webhook-Id` / `X-Delivery-Id`, pass `new DefaultReplayKeyResolver(idHeaders: [])` so Gatekeeper derives replay keys from the verified `timestamp + signature`.
+- **Atomic in-flight locking:** `LaravelCacheReplayStore` (via `Cache::add`) and `SymfonyCacheReplayStore` (when passed a Symfony `LockFactory`) provide atomic in-flight locks. `Psr16ReplayStore` and `CodeIgniterCacheReplayStore` rely on interfaces without atomic add-if-absent and offer best-effort in-flight locking.
+
 ---
 
 ## Testing & Static Analysis

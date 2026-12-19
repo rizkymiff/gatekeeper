@@ -124,8 +124,11 @@ final readonly class WebhookGuard
             return;
         }
 
-        $this->replayStore->commit($result->replayKey, $this->replayTtlSeconds);
-        $this->safeRelease($result->replayKey);
+        try {
+            $this->replayStore->commit($result->replayKey, $this->replayTtlSeconds);
+        } finally {
+            $this->safeRelease($result->replayKey);
+        }
     }
 
     /**
@@ -156,12 +159,12 @@ final readonly class WebhookGuard
 
         try {
             $response = $handler($request, $result);
+            $commit = $shouldCommit !== null ? $shouldCommit($response) : true;
         } catch (Throwable $e) {
             $this->release($result);
             throw $e;
         }
 
-        $commit = $shouldCommit !== null ? $shouldCommit($response) : true;
         if ($commit) {
             $this->commit($result);
         } else {

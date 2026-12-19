@@ -181,4 +181,10 @@ final class SymfonyBridgeTest extends TestCase
         $this->expectException(ReplayStoreException::class);
         $store->has('k1');
     }
+
+    public function testSubscriberRegistersHighPriorityForExceptionEvent(): void
+    {
+        $events = WebhookGuardSubscriber::getSubscribedEvents();
+        self::assertGreaterThanOrEqual(255, $events[\Symfony\Component\HttpKernel\KernelEvents::EXCEPTION][1]);
+    }
 }

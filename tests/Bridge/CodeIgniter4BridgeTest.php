@@ -115,6 +115,9 @@ final class CodeIgniter4BridgeTest extends TestCase
         $req->method('getBody')->willReturn($body);
         $req->method('headers')->willReturn($headerObjects);
         $req->method('getMethod')->willReturn('POST');
+        $uri = $this->createMock(\CodeIgniter\HTTP\URI::class);
+        $uri->method('__toString')->willReturn('https://example.test/webhooks/ci4');
+        $req->method('getUri')->willReturn($uri);
 
         return $req;
     }
@@ -227,5 +230,30 @@ final class CodeIgniter4BridgeTest extends TestCase
 
         $this->expectException(ReplayStoreException::class);
         $store->has('k1');
+    }
+
+    public function testFilterForwardsRequestUriToVerifier(): void
+    {
+        $capturedUri = '';
+        $verifier = new class ($capturedUri) implements \RizkyMiff\Gatekeeper\Verifier\VerifierInterface {
+            public function __construct(public string &$uriRef)
+            {
+            }
+
+            public function verify(\RizkyMiff\Gatekeeper\WebhookRequest $request): \RizkyMiff\Gatekeeper\VerificationResult
+            {
+                $this->uriRef = $request->uri;
+
+                return \RizkyMiff\Gatekeeper\VerificationResult::passed();
+            }
+        };
+
+        $config = new GatekeeperConfig(
+            guards: ['default' => static fn (): WebhookGuard => new WebhookGuard($verifier)],
+        );
+        $filter = new WebhookGuardFilter($config);
+        $req = $this->makeCi4Request('{}');
+        self::assertNull($filter->before($req, ['default']));
+        self::assertSame('https://example.test/webhooks/ci4', $capturedUri);
     }
 }

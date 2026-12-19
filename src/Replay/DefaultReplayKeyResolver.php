@@ -20,7 +20,6 @@ final readonly class DefaultReplayKeyResolver implements ReplayKeyResolverInterf
             'webhook-id',
             'x-webhook-id',
             'x-delivery-id',
-            'x-request-id',
         ],
         private bool $fallbackToSignature = true,
     ) {

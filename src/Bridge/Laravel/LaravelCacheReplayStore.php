@@ -28,11 +28,21 @@ final readonly class LaravelCacheReplayStore implements ReplayStoreInterface
     {
         try {
             $repo = $this->repository();
-            if ($repo->has($this->seenKey($key))) {
+            if (!$repo->add($this->lockKey($key), 1, max(1, $ttlSeconds))) {
                 return false;
             }
 
-            return $repo->add($this->lockKey($key), 1, max(1, $ttlSeconds));
+            // Post-lock check closes the commit-vs-acquire race window with one fewer round-trip.
+            if ($repo->has($this->seenKey($key))) {
+                try {
+                    $repo->forget($this->lockKey($key));
+                } catch (Throwable) {
+                }
+
+                return false;
+            }
+
+            return true;
         } catch (Throwable $e) {
             throw new ReplayStoreException('Laravel cache replay store error during acquireLock: ' . $e->getMessage(), 0, $e);
         }
@@ -46,11 +56,16 @@ final readonly class LaravelCacheReplayStore implements ReplayStoreInterface
             if (!$stored) {
                 throw new ReplayStoreException('Failed to commit replay key to Laravel cache.');
             }
-            $repo->forget($this->lockKey($key));
         } catch (ReplayStoreException $e) {
             throw $e;
         } catch (Throwable $e) {
             throw new ReplayStoreException('Laravel cache replay store error during commit: ' . $e->getMessage(), 0, $e);
+        }
+
+        try {
+            $repo->forget($this->lockKey($key));
+        } catch (Throwable) {
+            // Best-effort lock cleanup after seen key is already committed.
         }
     }
 

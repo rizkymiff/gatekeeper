@@ -37,6 +37,9 @@ final class TimestampValidatorTest extends TestCase
         self::assertSame(FailureReason::InvalidTimestamp, TimestampValidator::validate('-10', 300, $clock)->reason);
         self::assertSame(FailureReason::InvalidTimestamp, TimestampValidator::validate('123abc', 300, $clock)->reason);
         self::assertSame(FailureReason::InvalidTimestamp, TimestampValidator::validate('not-a-date', 300, $clock)->reason);
+        self::assertSame(FailureReason::InvalidTimestamp, TimestampValidator::validate('99999999999999999999', 0, $clock)->reason);
+        self::assertSame(FailureReason::InvalidTimestamp, TimestampValidator::validate('2023-11-14 next tuesday 22:13:20', 0, $clock)->reason);
+        self::assertSame(FailureReason::InvalidTimestamp, TimestampValidator::validate('2023-11-14T22:13:20', 0, $clock)->reason);
 
         $expired = TimestampValidator::validate('1699999699', 300, $clock);
         self::assertFalse($expired->valid);

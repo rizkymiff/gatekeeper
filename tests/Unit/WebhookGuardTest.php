@@ -237,4 +237,26 @@ final class WebhookGuardTest extends TestCase
         $this->expectException(ReplayDetectedException::class);
         $guard->begin($req);
     }
+
+    public function testReleasesLockWhenShouldCommitCallbackThrows(): void
+    {
+        $store = new InMemoryReplayStore();
+        $guard = new WebhookGuard(new HmacVerifier(self::SECRET, 'X-Signature'), $store);
+        $req = $this->signedRequest('{"step":2}', deliveryId: 'evt_should_commit_throws');
+
+        try {
+            $guard->guard(
+                $req,
+                static fn (): string => 'ok',
+                static function (): bool {
+                    throw new RuntimeException('shouldCommit failed');
+                },
+            );
+        } catch (RuntimeException) {
+            // Expected
+        }
+
+        // Lock must have been released so retry succeeds
+        self::assertSame('ok', $guard->guard($req, static fn (): string => 'ok'));
+    }
 }

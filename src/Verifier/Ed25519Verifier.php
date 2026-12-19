@@ -130,9 +130,13 @@ final readonly class Ed25519Verifier implements VerifierInterface
 
             foreach ($this->publicKeys as $publicKey) {
                 if (sodium_crypto_sign_verify_detached($binarySig, $payload, $publicKey)) {
+                    $canonical = $this->encoding === 'hex'
+                        ? strtolower(bin2hex($binarySig))
+                        : base64_encode($binarySig);
+
                     return VerificationResult::passed(
                         timestamp: $parsedTimestamp,
-                        signature: $candidate,
+                        signature: $canonical,
                         metadata: ['algorithm' => 'ed25519'],
                     );
                 }

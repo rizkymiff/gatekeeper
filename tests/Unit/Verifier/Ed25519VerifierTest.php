@@ -81,4 +81,29 @@ final class Ed25519VerifierTest extends TestCase
         $this->expectException(ConfigurationException::class);
         new Ed25519Verifier(publicKeys: 'deadbeef', signatureHeader: 'X-Sig', keyEncoding: 'hex');
     }
+
+    public function testCanonicalizesHexAndBase64SignatureToPreventReplayBypass(): void
+    {
+        $kp = sodium_crypto_sign_keypair();
+        $pk = sodium_crypto_sign_publickey($kp);
+        $sk = sodium_crypto_sign_secretkey($kp);
+        $body = '{"event":"canonical_ed25519"}';
+        $sig = sodium_crypto_sign_detached($body, $sk);
+
+        $hexVerifier = new Ed25519Verifier(publicKeys: bin2hex($pk), signatureHeader: 'X-Sig', encoding: 'hex');
+        $r1 = $hexVerifier->verify(new WebhookRequest($body, ['X-Sig' => strtolower(bin2hex($sig))]));
+        $r2 = $hexVerifier->verify(new WebhookRequest($body, ['X-Sig' => strtoupper(bin2hex($sig))]));
+        self::assertTrue($r1->valid);
+        self::assertTrue($r2->valid);
+        self::assertSame($r1->signature, $r2->signature);
+
+        $b64Verifier = new Ed25519Verifier(publicKeys: base64_encode($pk), signatureHeader: 'X-Sig', encoding: 'base64', keyEncoding: 'base64');
+        $b64 = base64_encode($sig);
+        $spaced = substr($b64, 0, 8) . "\n " . substr($b64, 8);
+        $b1 = $b64Verifier->verify(new WebhookRequest($body, ['X-Sig' => $b64]));
+        $b2 = $b64Verifier->verify(new WebhookRequest($body, ['X-Sig' => $spaced]));
+        self::assertTrue($b1->valid);
+        self::assertTrue($b2->valid);
+        self::assertSame($b1->signature, $b2->signature);
+    }
 }

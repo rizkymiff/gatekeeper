@@ -45,7 +45,7 @@ final readonly class WebhookGuardSubscriber implements EventSubscriberInterface
         return [
             KernelEvents::CONTROLLER => ['onController', 100],
             KernelEvents::RESPONSE => ['onResponse', -100],
-            KernelEvents::EXCEPTION => ['onException', 0],
+            KernelEvents::EXCEPTION => ['onException', 255],
         ];
     }
 

@@ -62,17 +62,20 @@ final class TimestampValidator
     private static function parseTimestamp(string $value): ?int
     {
         if (preg_match('/^[0-9]+$/', $value) === 1) {
-            $intVal = (int) $value;
+            $normalized = ltrim($value, '0');
+            if ($normalized === '') {
+                return null;
+            }
+            $intVal = (int) $normalized;
+            if ((string) $intVal !== $normalized || $intVal <= 0) {
+                return null;
+            }
 
-            return $intVal > 0 ? $intVal : null;
+            return $intVal;
         }
 
-        if (preg_match('/^-?[0-9]+/', $value) === 1 && !str_contains($value, '-') && !str_contains($value, ':')) {
-            return null;
-        }
-
-        // Strict ISO-8601 / RFC-3339 check (must contain date separator and time separator)
-        if (!str_contains($value, '-') || !str_contains($value, ':')) {
+        // Strict RFC-3339 / ISO-8601 timestamp with explicit timezone (Z or +/-HH:MM)
+        if (preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/i', $value) !== 1) {
             return null;
         }
 
