@@ -26,7 +26,7 @@ return [
             'replay_cache' => [
                 'enabled' => true,
                 'store' => null, // null uses Laravel's default cache store
-                'prefix' => 'gatekeeper:',
+                'prefix' => null, // defaults to "gatekeeper:<guard>:"
                 'ttl' => 86400,
                 'lock_ttl' => 30,
             ],

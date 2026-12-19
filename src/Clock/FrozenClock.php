@@ -22,9 +22,4 @@ final class FrozenClock implements ClockInterface
     {
         $this->now = $this->now->modify(sprintf('%+d seconds', $seconds));
     }
-
-    public function set(DateTimeImmutable $now): void
-    {
-        $this->now = $now;
-    }
 }
