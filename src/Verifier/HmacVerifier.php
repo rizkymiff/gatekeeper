@@ -10,7 +10,7 @@ use RizkyMiff\Gatekeeper\Clock\SystemClock;
 use RizkyMiff\Gatekeeper\Exception\ConfigurationException;
 use RizkyMiff\Gatekeeper\FailureReason;
 use RizkyMiff\Gatekeeper\VerificationResult;
-use RizkyMiff\Gatekeeper\Verifier\Support\TimestampValidator;
+use RizkyMiff\Gatekeeper\Verifier\Support\VerifierHelpers;
 use RizkyMiff\Gatekeeper\WebhookRequest;
 
 final readonly class HmacVerifier implements VerifierInterface
@@ -55,6 +55,8 @@ final readonly class HmacVerifier implements VerifierInterface
             throw new ConfigurationException('Signature header name must not be empty.');
         }
 
+        VerifierHelpers::assertValidTimestampHeader($this->timestampHeader);
+
         if (!in_array($this->algorithm, hash_hmac_algos(), true)) {
             throw new ConfigurationException(sprintf('Unsupported HMAC algorithm "%s".', $this->algorithm));
         }
@@ -73,27 +75,15 @@ final readonly class HmacVerifier implements VerifierInterface
 
     public function verify(WebhookRequest $request): VerificationResult
     {
-        $rawTimestamp = null;
-        $parsedTimestamp = null;
-
-        if ($this->timestampHeader !== null) {
-            $headerValue = $request->header($this->timestampHeader);
-            if ($headerValue !== null && $this->timestampExtractor !== null) {
-                $rawTimestamp = ($this->timestampExtractor)($headerValue);
-            } else {
-                $rawTimestamp = $headerValue;
-            }
-
-            $tsResult = TimestampValidator::validate($rawTimestamp, $this->timestampToleranceSeconds, $this->clock);
-            if (!$tsResult->valid) {
-                return VerificationResult::failed(
-                    reason: $tsResult->reason ?? FailureReason::InvalidTimestamp,
-                    message: $tsResult->message,
-                    timestamp: $tsResult->timestamp,
-                );
-            }
-            $parsedTimestamp = $tsResult->timestamp;
-            $rawTimestamp = $rawTimestamp !== null ? trim($rawTimestamp) : null;
+        $ts = VerifierHelpers::resolveTimestamp(
+            $request,
+            $this->timestampHeader,
+            $this->timestampToleranceSeconds,
+            $this->timestampExtractor,
+            $this->clock,
+        );
+        if ($ts['error'] !== null) {
+            return $ts['error'];
         }
 
         $signatureHeaderValue = $request->header($this->signatureHeader);
@@ -101,22 +91,24 @@ final readonly class HmacVerifier implements VerifierInterface
             return VerificationResult::failed(
                 reason: FailureReason::MissingSignature,
                 message: 'Missing webhook signature header.',
-                timestamp: $parsedTimestamp,
+                timestamp: $ts['parsed'],
             );
         }
 
-        $candidates = $this->extractCandidates($signatureHeaderValue);
+        $candidates = VerifierHelpers::extractCandidates(
+            $signatureHeaderValue,
+            $this->signatureExtractor,
+            $this->signaturePrefix,
+        );
         if ($candidates === []) {
             return VerificationResult::failed(
                 reason: FailureReason::InvalidSignature,
                 message: 'Webhook signature header could not be parsed.',
-                timestamp: $parsedTimestamp,
+                timestamp: $ts['parsed'],
             );
         }
 
-        $payload = $this->signedPayloadBuilder !== null
-            ? ($this->signedPayloadBuilder)($request, $rawTimestamp)
-            : ($rawTimestamp !== null ? "{$rawTimestamp}.{$request->rawBody}" : $request->rawBody);
+        $payload = VerifierHelpers::buildSignedPayload($request, $ts['raw'], $this->signedPayloadBuilder);
 
         foreach ($this->secrets as $secret) {
             $rawDigest = hash_hmac($this->algorithm, $payload, $secret, true);
@@ -128,7 +120,7 @@ final readonly class HmacVerifier implements VerifierInterface
                 $normalizedCandidate = $this->encoding === 'hex' ? strtolower($candidate) : $candidate;
                 if ($normalizedCandidate !== '' && hash_equals($expected, $normalizedCandidate)) {
                     return VerificationResult::passed(
-                        timestamp: $parsedTimestamp,
+                        timestamp: $ts['parsed'],
                         signature: $normalizedCandidate,
                         metadata: ['algorithm' => $this->algorithm],
                     );
@@ -139,32 +131,7 @@ final readonly class HmacVerifier implements VerifierInterface
         return VerificationResult::failed(
             reason: FailureReason::InvalidSignature,
             message: 'Webhook signature verification failed.',
-            timestamp: $parsedTimestamp,
+            timestamp: $ts['parsed'],
         );
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function extractCandidates(string $headerValue): array
-    {
-        if ($this->signatureExtractor !== null) {
-            $extracted = ($this->signatureExtractor)($headerValue);
-
-            return array_values(array_filter(
-                array_map(static fn (string $v): string => trim($v), $extracted),
-                static fn (string $v): bool => $v !== '',
-            ));
-        }
-
-        $trimmed = trim($headerValue);
-        if ($this->signaturePrefix !== '') {
-            if (!str_starts_with($trimmed, $this->signaturePrefix)) {
-                return [];
-            }
-            $trimmed = substr($trimmed, strlen($this->signaturePrefix));
-        }
-
-        return $trimmed !== '' ? [$trimmed] : [];
     }
 }

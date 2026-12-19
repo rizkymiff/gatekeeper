@@ -10,7 +10,7 @@ use RizkyMiff\Gatekeeper\Clock\SystemClock;
 use RizkyMiff\Gatekeeper\Exception\ConfigurationException;
 use RizkyMiff\Gatekeeper\FailureReason;
 use RizkyMiff\Gatekeeper\VerificationResult;
-use RizkyMiff\Gatekeeper\Verifier\Support\TimestampValidator;
+use RizkyMiff\Gatekeeper\Verifier\Support\VerifierHelpers;
 use RizkyMiff\Gatekeeper\WebhookRequest;
 
 final readonly class Ed25519Verifier implements VerifierInterface
@@ -45,6 +45,8 @@ final readonly class Ed25519Verifier implements VerifierInterface
             throw new ConfigurationException('Signature header name must not be empty.');
         }
 
+        VerifierHelpers::assertValidTimestampHeader($this->timestampHeader);
+
         if ($this->encoding !== 'hex' && $this->encoding !== 'base64') {
             throw new ConfigurationException(sprintf('Unsupported signature encoding "%s". Expected "hex" or "base64".', $this->encoding));
         }
@@ -60,7 +62,7 @@ final readonly class Ed25519Verifier implements VerifierInterface
         $list = is_array($publicKeys) ? array_values($publicKeys) : [$publicKeys];
         $decodedKeys = [];
         foreach ($list as $key) {
-            $rawKey = self::decodeKey($key, $keyEncoding);
+            $rawKey = $keyEncoding === 'raw' ? $key : VerifierHelpers::decodeBinary(trim($key), $keyEncoding);
             if ($rawKey === null || strlen($rawKey) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
                 throw new ConfigurationException('Invalid Ed25519 public key (expected 32 bytes).');
             }
@@ -77,27 +79,15 @@ final readonly class Ed25519Verifier implements VerifierInterface
 
     public function verify(WebhookRequest $request): VerificationResult
     {
-        $rawTimestamp = null;
-        $parsedTimestamp = null;
-
-        if ($this->timestampHeader !== null) {
-            $headerValue = $request->header($this->timestampHeader);
-            if ($headerValue !== null && $this->timestampExtractor !== null) {
-                $rawTimestamp = ($this->timestampExtractor)($headerValue);
-            } else {
-                $rawTimestamp = $headerValue;
-            }
-
-            $tsResult = TimestampValidator::validate($rawTimestamp, $this->timestampToleranceSeconds, $this->clock);
-            if (!$tsResult->valid) {
-                return VerificationResult::failed(
-                    reason: $tsResult->reason ?? FailureReason::InvalidTimestamp,
-                    message: $tsResult->message,
-                    timestamp: $tsResult->timestamp,
-                );
-            }
-            $parsedTimestamp = $tsResult->timestamp;
-            $rawTimestamp = $rawTimestamp !== null ? trim($rawTimestamp) : null;
+        $ts = VerifierHelpers::resolveTimestamp(
+            $request,
+            $this->timestampHeader,
+            $this->timestampToleranceSeconds,
+            $this->timestampExtractor,
+            $this->clock,
+        );
+        if ($ts['error'] !== null) {
+            return $ts['error'];
         }
 
         $signatureHeaderValue = $request->header($this->signatureHeader);
@@ -105,25 +95,23 @@ final readonly class Ed25519Verifier implements VerifierInterface
             return VerificationResult::failed(
                 reason: FailureReason::MissingSignature,
                 message: 'Missing webhook signature header.',
-                timestamp: $parsedTimestamp,
+                timestamp: $ts['parsed'],
             );
         }
 
-        $candidates = $this->extractCandidates($signatureHeaderValue);
+        $candidates = VerifierHelpers::extractCandidates($signatureHeaderValue, $this->signatureExtractor);
         if ($candidates === []) {
             return VerificationResult::failed(
                 reason: FailureReason::InvalidSignature,
                 message: 'Webhook signature header could not be parsed.',
-                timestamp: $parsedTimestamp,
+                timestamp: $ts['parsed'],
             );
         }
 
-        $payload = $this->signedPayloadBuilder !== null
-            ? ($this->signedPayloadBuilder)($request, $rawTimestamp)
-            : ($rawTimestamp !== null ? "{$rawTimestamp}.{$request->rawBody}" : $request->rawBody);
+        $payload = VerifierHelpers::buildSignedPayload($request, $ts['raw'], $this->signedPayloadBuilder);
 
         foreach ($candidates as $candidate) {
-            $binarySig = $this->decodeSignature($candidate);
+            $binarySig = VerifierHelpers::decodeBinary($candidate, $this->encoding);
             if ($binarySig === null || strlen($binarySig) !== SODIUM_CRYPTO_SIGN_BYTES) {
                 continue;
             }
@@ -135,7 +123,7 @@ final readonly class Ed25519Verifier implements VerifierInterface
                         : base64_encode($binarySig);
 
                     return VerificationResult::passed(
-                        timestamp: $parsedTimestamp,
+                        timestamp: $ts['parsed'],
                         signature: $canonical,
                         metadata: ['algorithm' => 'ed25519'],
                     );
@@ -146,69 +134,7 @@ final readonly class Ed25519Verifier implements VerifierInterface
         return VerificationResult::failed(
             reason: FailureReason::InvalidSignature,
             message: 'Ed25519 webhook signature verification failed.',
-            timestamp: $parsedTimestamp,
+            timestamp: $ts['parsed'],
         );
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function extractCandidates(string $headerValue): array
-    {
-        if ($this->signatureExtractor !== null) {
-            $extracted = ($this->signatureExtractor)($headerValue);
-
-            return array_values(array_filter(
-                array_map(static fn (string $v): string => trim($v), $extracted),
-                static fn (string $v): bool => $v !== '',
-            ));
-        }
-
-        $trimmed = trim($headerValue);
-
-        return $trimmed !== '' ? [$trimmed] : [];
-    }
-
-    private function decodeSignature(string $candidate): ?string
-    {
-        if ($this->encoding === 'base64') {
-            $decoded = base64_decode($candidate, true);
-
-            return $decoded !== false ? $decoded : null;
-        }
-
-        if (strlen($candidate) % 2 !== 0 || !ctype_xdigit($candidate)) {
-            return null;
-        }
-
-        $decoded = hex2bin($candidate);
-
-        return $decoded !== false ? $decoded : null;
-    }
-
-    private static function decodeKey(string $key, string $encoding): ?string
-    {
-        if ($encoding === 'raw') {
-            return $key;
-        }
-
-        $trimmed = trim($key);
-        if ($trimmed === '') {
-            return null;
-        }
-
-        if ($encoding === 'base64') {
-            $decoded = base64_decode($trimmed, true);
-
-            return $decoded !== false ? $decoded : null;
-        }
-
-        if (strlen($trimmed) % 2 !== 0 || !ctype_xdigit($trimmed)) {
-            return null;
-        }
-
-        $decoded = hex2bin($trimmed);
-
-        return $decoded !== false ? $decoded : null;
     }
 }

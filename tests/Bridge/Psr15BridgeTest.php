@@ -34,8 +34,6 @@ final class Psr15BridgeTest extends TestCase
 
         $capturedBody = '';
         $okHandler = new class ($factory, $capturedBody) implements RequestHandlerInterface {
-            public string $seenBody = '';
-
             public function __construct(
                 private readonly Psr17Factory $factory,
                 public string &$ref,
@@ -128,5 +126,32 @@ final class Psr15BridgeTest extends TestCase
 
         $this->expectException(ReplayStoreException::class);
         $middleware->process($req, $handler);
+    }
+
+    public function testPsr15MiddlewareDoesNotSwallowDownstreamVerificationFailedException(): void
+    {
+        $factory = new Psr17Factory();
+        $guard = new WebhookGuard(new HmacVerifier(self::SECRET, 'X-Signature'));
+        $middleware = new WebhookGuardMiddleware($guard, $factory);
+        $body = '{}';
+        $req = new ServerRequest('POST', '/webhook', [
+            'X-Signature' => hash_hmac('sha256', $body, self::SECRET),
+        ], $body);
+
+        $throwingHandler = new class () implements RequestHandlerInterface {
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                throw new \RizkyMiff\Gatekeeper\Exception\VerificationFailedException(
+                    \RizkyMiff\Gatekeeper\VerificationResult::failed(
+                        \RizkyMiff\Gatekeeper\FailureReason::InvalidSignature,
+                        'Inner failure',
+                    ),
+                );
+            }
+        };
+
+        $this->expectException(\RizkyMiff\Gatekeeper\Exception\VerificationFailedException::class);
+        $this->expectExceptionMessage('Inner failure');
+        $middleware->process($req, $throwingHandler);
     }
 }

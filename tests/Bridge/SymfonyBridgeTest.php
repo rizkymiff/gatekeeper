@@ -11,7 +11,6 @@ use RizkyMiff\Gatekeeper\Bridge\Symfony\GuardRegistry;
 use RizkyMiff\Gatekeeper\Bridge\Symfony\SymfonyCacheReplayStore;
 use RizkyMiff\Gatekeeper\Bridge\Symfony\WebhookGuardSubscriber;
 use RizkyMiff\Gatekeeper\Exception\ReplayStoreException;
-use RizkyMiff\Gatekeeper\Replay\InMemoryReplayStore;
 use RizkyMiff\Gatekeeper\Replay\ReplayStoreInterface;
 use RizkyMiff\Gatekeeper\Verifier\HmacVerifier;
 use RizkyMiff\Gatekeeper\WebhookGuard;

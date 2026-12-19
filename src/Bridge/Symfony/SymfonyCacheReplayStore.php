@@ -31,6 +31,7 @@ final class SymfonyCacheReplayStore implements ReplayStoreInterface
     {
         try {
             if ($this->lockFactory !== null) {
+                $this->pruneExpiredLocks();
                 $lock = $this->lockFactory->createLock($this->lockKey($key), (float) max(1, $ttlSeconds), false);
                 if (!$lock->acquire(false)) {
                     return false;
@@ -132,6 +133,15 @@ final class SymfonyCacheReplayStore implements ReplayStoreInterface
             throw $e;
         } catch (Throwable $e) {
             throw new ReplayStoreException('Symfony replay store error during forget: ' . $e->getMessage(), 0, $e);
+        }
+    }
+
+    private function pruneExpiredLocks(): void
+    {
+        foreach ($this->activeLocks as $lockKey => $lock) {
+            if ($lock->isExpired()) {
+                unset($this->activeLocks[$lockKey]);
+            }
         }
     }
 

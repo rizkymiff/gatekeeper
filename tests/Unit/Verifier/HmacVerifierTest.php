@@ -172,6 +172,12 @@ final class HmacVerifierTest extends TestCase
         new HmacVerifier(secrets: 'secret', signatureHeader: 'X-Sig', encoding: 'ascii');
     }
 
+    public function testRejectsEmptyTimestampHeaderWithConfigurationException(): void
+    {
+        $this->expectException(ConfigurationException::class);
+        new HmacVerifier(secrets: 'secret', signatureHeader: 'X-Sig', timestampHeader: '  ');
+    }
+
     public function testHandlesMalformedPrefixOrNonHexHeaderAsInvalidSignature(): void
     {
         $verifier = new HmacVerifier(

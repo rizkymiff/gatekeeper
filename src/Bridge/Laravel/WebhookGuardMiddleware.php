@@ -12,6 +12,7 @@ use RizkyMiff\Gatekeeper\Exception\ReplayDetectedException;
 use RizkyMiff\Gatekeeper\Exception\VerificationFailedException;
 use RizkyMiff\Gatekeeper\WebhookRequest;
 use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 /**
  * Octane-safe Laravel middleware for inbound webhook verification.
@@ -33,13 +34,10 @@ final readonly class WebhookGuardMiddleware
     public function handle(Request $request, Closure $next, string $guard = 'default'): Response
     {
         $webhookRequest = self::toWebhookRequest($request);
+        $resolvedGuard = $this->manager->guard($guard);
 
         try {
-            return $this->manager->guard($guard)->guard(
-                $webhookRequest,
-                static fn (): Response => $next($request),
-                static fn (Response $response): bool => $response->getStatusCode() >= 200 && $response->getStatusCode() < 300,
-            );
+            $result = $resolvedGuard->begin($webhookRequest);
         } catch (VerificationFailedException $e) {
             if ($this->failureResponder !== null) {
                 return ($this->failureResponder)($e, $request);
@@ -54,6 +52,21 @@ final readonly class WebhookGuardMiddleware
                 'message' => $e->getMessage(),
             ], $status);
         }
+
+        try {
+            $response = $next($request);
+        } catch (Throwable $e) {
+            $resolvedGuard->release($result);
+            throw $e;
+        }
+
+        if ($response->getStatusCode() >= 200 && $response->getStatusCode() < 300) {
+            $resolvedGuard->commit($result);
+        } else {
+            $resolvedGuard->release($result);
+        }
+
+        return $response;
     }
 
     private static function toWebhookRequest(Request $request): WebhookRequest

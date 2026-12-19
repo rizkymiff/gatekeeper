@@ -116,6 +116,44 @@ final class LaravelBridgeTest extends TestCase
         // Retry after 500 succeeds
         $res200 = $middleware->handle($req, static fn (): Response => new Response('ok', 200));
         self::assertSame(200, $res200->getStatusCode());
+
+        // Exception thrown by controller releases lock so retry succeeds
+        $reqExc = $this->makeLaravelRequest($body, ['X-Signature' => $sig, 'Webhook-Id' => 'wh_lar_exc']);
+        try {
+            $middleware->handle($reqExc, static function (): Response {
+                throw new RuntimeException('Controller boom');
+            });
+        } catch (RuntimeException) {
+            // Expected
+        }
+        self::assertSame(200, $middleware->handle($reqExc, static fn (): Response => new Response('ok', 200))->getStatusCode());
+    }
+
+    public function testMiddlewareDoesNotSwallowDownstreamVerificationFailedException(): void
+    {
+        $manager = new GuardManager([
+            'guards' => [
+                'default' => [
+                    'driver' => 'hmac',
+                    'secrets' => self::SECRET,
+                    'signature_header' => 'X-Signature',
+                    'replay_cache' => ['enabled' => false],
+                ],
+            ],
+        ]);
+
+        $middleware = new WebhookGuardMiddleware($manager);
+        $body = '{}';
+        $req = $this->makeLaravelRequest($body, ['X-Signature' => hash_hmac('sha256', $body, self::SECRET)]);
+
+        $this->expectException(VerificationFailedException::class);
+        $this->expectExceptionMessage('Downstream error');
+        $middleware->handle($req, static function (): Response {
+            throw new VerificationFailedException(\RizkyMiff\Gatekeeper\VerificationResult::failed(
+                \RizkyMiff\Gatekeeper\FailureReason::InvalidSignature,
+                'Downstream error',
+            ));
+        });
     }
 
     public function testMiddlewarePropagatesReplayStoreExceptionFailClosed(): void

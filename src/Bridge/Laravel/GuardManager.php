@@ -26,6 +26,9 @@ final class GuardManager
     /** @var array<string, Closure(): WebhookGuard> */
     private array $customFactories = [];
 
+    /** @var array<string, WebhookGuard> */
+    private array $resolved = [];
+
     /**
      * @param array<string, mixed> $config
      */
@@ -43,12 +46,17 @@ final class GuardManager
     public function extend(string $name, Closure $factory): void
     {
         $this->customFactories[$name] = $factory;
+        unset($this->resolved[$name]);
     }
 
     public function guard(string $name = 'default'): WebhookGuard
     {
         if (isset($this->customFactories[$name])) {
             return ($this->customFactories[$name])();
+        }
+
+        if (isset($this->resolved[$name])) {
+            return $this->resolved[$name];
         }
 
         $guards = $this->config['guards'] ?? null;
@@ -59,13 +67,13 @@ final class GuardManager
         /** @var array<string, mixed> $guardConfig */
         $guardConfig = $guards[$name];
 
-        return $this->buildGuard($guardConfig);
+        return $this->resolved[$name] = $this->buildGuard($name, $guardConfig);
     }
 
     /**
      * @param array<string, mixed> $cfg
      */
-    private function buildGuard(array $cfg): WebhookGuard
+    private function buildGuard(string $name, array $cfg): WebhookGuard
     {
         $verifier = $this->buildVerifier($cfg);
         $replayConfig = isset($cfg['replay_cache']) && is_array($cfg['replay_cache']) ? $cfg['replay_cache'] : [];
@@ -77,7 +85,7 @@ final class GuardManager
                 $replayStore = $replayConfig['instance'];
             } elseif ($this->cacheFactory !== null) {
                 $storeName = isset($replayConfig['store']) && is_string($replayConfig['store']) ? $replayConfig['store'] : null;
-                $prefix = isset($replayConfig['prefix']) && is_string($replayConfig['prefix']) ? $replayConfig['prefix'] : 'gatekeeper:';
+                $prefix = isset($replayConfig['prefix']) && is_string($replayConfig['prefix']) ? $replayConfig['prefix'] : sprintf('gatekeeper:%s:', $name);
                 $replayStore = new LaravelCacheReplayStore($this->cacheFactory, $storeName, $prefix);
             } else {
                 throw new ConfigurationException('Replay cache is enabled but no Laravel CacheFactory or ReplayStoreInterface was provided.');

@@ -15,6 +15,7 @@ use RizkyMiff\Gatekeeper\Exception\ReplayDetectedException;
 use RizkyMiff\Gatekeeper\Exception\VerificationFailedException;
 use RizkyMiff\Gatekeeper\WebhookGuard;
 use RizkyMiff\Gatekeeper\WebhookRequest;
+use Throwable;
 
 final readonly class WebhookGuardMiddleware implements MiddlewareInterface
 {
@@ -53,11 +54,7 @@ final readonly class WebhookGuardMiddleware implements MiddlewareInterface
         );
 
         try {
-            return $this->guard->guard(
-                $webhookRequest,
-                static fn (): ResponseInterface => $handler->handle($request),
-                static fn (ResponseInterface $response): bool => $response->getStatusCode() >= 200 && $response->getStatusCode() < 300,
-            );
+            $result = $this->guard->begin($webhookRequest);
         } catch (VerificationFailedException $e) {
             if ($this->failureResponder !== null) {
                 return ($this->failureResponder)($e, $request);
@@ -75,5 +72,20 @@ final readonly class WebhookGuardMiddleware implements MiddlewareInterface
 
             return $response;
         }
+
+        try {
+            $response = $handler->handle($request);
+        } catch (Throwable $e) {
+            $this->guard->release($result);
+            throw $e;
+        }
+
+        if ($response->getStatusCode() >= 200 && $response->getStatusCode() < 300) {
+            $this->guard->commit($result);
+        } else {
+            $this->guard->release($result);
+        }
+
+        return $response;
     }
 }
