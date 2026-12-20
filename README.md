@@ -1,6 +1,10 @@
+<p align="center">
+  <img src=".github/assets/banner.png" alt="gatekeeper: Inbound Webhook Signature and Replay Guard for PHP 8.2+" width="1280" height="640">
+</p>
+
 # `rizkymiff/gatekeeper`
 
-> *Sequence 5 · Gatekeeper*: Zero-dependency PHP 8.2+ generic inbound webhook signature guard and failover-safe, mark-on-success replay-cache with thin native bridges for **Laravel (Octane-safe)**, **Symfony**, **CodeIgniter 4**, and **PSR-15**.
+> _Gatekeeper_: Generic inbound webhook signature guard and failover-safe, mark-on-success replay-cache with thin native bridges for **Laravel (Octane-safe)**, **Symfony**, **CodeIgniter 4**, and **PSR-15**.
 
 ## Why Gatekeeper?
 
@@ -110,6 +114,7 @@ $middleware = new WebhookGuardMiddleware($guard, $psr17ResponseFactory);
 ## Failover & Manual Resends
 
 If a webhook returns `200 OK` due to a controller bug and you later ask the provider to resend it:
+
 1. **Provider resends with a fresh timestamp+signature (most providers):** Gatekeeper automatically allows it even though the body payload is identical.
 2. **Provider resends with the exact same signed delivery ID or signature:** Unblock that specific key explicitly:
    ```php
