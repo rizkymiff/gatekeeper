@@ -39,6 +39,13 @@ final class InMemoryReplayStore implements ReplayStoreInterface
     public function commit(string $key, int $ttlSeconds): void
     {
         $now = $this->clock->now()->getTimestamp();
+        if (count($this->seen) > 1000) {
+            foreach ($this->seen as $seenKey => $expiresAt) {
+                if ($expiresAt <= $now) {
+                    unset($this->seen[$seenKey]);
+                }
+            }
+        }
         $this->seen[$key] = $now + max(1, $ttlSeconds);
         unset($this->locks[$key]);
     }

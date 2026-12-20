@@ -96,8 +96,8 @@ final class GuardManager
             ? $replayConfig['key_resolver']
             : new DefaultReplayKeyResolver();
 
-        $replayTtl = isset($replayConfig['ttl']) && is_int($replayConfig['ttl']) ? $replayConfig['ttl'] : 86400;
-        $lockTtl = isset($replayConfig['lock_ttl']) && is_int($replayConfig['lock_ttl']) ? $replayConfig['lock_ttl'] : 30;
+        $replayTtl = $this->extractInt($replayConfig['ttl'] ?? null, 86400, 'replay_cache.ttl');
+        $lockTtl = $this->extractInt($replayConfig['lock_ttl'] ?? null, 30, 'replay_cache.lock_ttl');
 
         return new WebhookGuard(
             verifier: $verifier,
@@ -127,7 +127,7 @@ final class GuardManager
                 encoding: $this->extractString($cfg['encoding'] ?? 'hex', 'encoding'),
                 signaturePrefix: $this->extractString($cfg['signature_prefix'] ?? '', 'signature_prefix'),
                 timestampHeader: isset($cfg['timestamp_header']) && is_string($cfg['timestamp_header']) ? $cfg['timestamp_header'] : null,
-                timestampToleranceSeconds: isset($cfg['timestamp_tolerance']) && is_int($cfg['timestamp_tolerance']) ? $cfg['timestamp_tolerance'] : 300,
+                timestampToleranceSeconds: $this->extractInt($cfg['timestamp_tolerance'] ?? null, 300, 'timestamp_tolerance'),
             ),
             'asymmetric' => new AsymmetricVerifier(
                 publicKeys: $this->extractStringList($cfg['public_keys'] ?? '', 'public_keys'),
@@ -135,7 +135,7 @@ final class GuardManager
                 algorithm: isset($cfg['algorithm']) && (is_int($cfg['algorithm']) || is_string($cfg['algorithm'])) ? $cfg['algorithm'] : OPENSSL_ALGO_SHA256,
                 encoding: $this->extractString($cfg['encoding'] ?? 'base64', 'encoding'),
                 timestampHeader: isset($cfg['timestamp_header']) && is_string($cfg['timestamp_header']) ? $cfg['timestamp_header'] : null,
-                timestampToleranceSeconds: isset($cfg['timestamp_tolerance']) && is_int($cfg['timestamp_tolerance']) ? $cfg['timestamp_tolerance'] : 300,
+                timestampToleranceSeconds: $this->extractInt($cfg['timestamp_tolerance'] ?? null, 300, 'timestamp_tolerance'),
             ),
             'ed25519' => new Ed25519Verifier(
                 publicKeys: $this->extractStringList($cfg['public_keys'] ?? '', 'public_keys'),
@@ -143,7 +143,7 @@ final class GuardManager
                 encoding: $this->extractString($cfg['encoding'] ?? 'hex', 'encoding'),
                 keyEncoding: $this->extractString($cfg['key_encoding'] ?? 'hex', 'key_encoding'),
                 timestampHeader: isset($cfg['timestamp_header']) && is_string($cfg['timestamp_header']) ? $cfg['timestamp_header'] : null,
-                timestampToleranceSeconds: isset($cfg['timestamp_tolerance']) && is_int($cfg['timestamp_tolerance']) ? $cfg['timestamp_tolerance'] : 300,
+                timestampToleranceSeconds: $this->extractInt($cfg['timestamp_tolerance'] ?? null, 300, 'timestamp_tolerance'),
             ),
             'static_token' => new StaticTokenVerifier(
                 tokens: $this->extractStringList($cfg['tokens'] ?? '', 'tokens'),
@@ -151,6 +151,23 @@ final class GuardManager
             ),
             default => throw new ConfigurationException(sprintf('Unsupported Gatekeeper verifier driver "%s".', $driver)),
         };
+    }
+
+    private function extractInt(mixed $value, int $default, string $field): int
+    {
+        if ($value === null || $value === '') {
+            return $default;
+        }
+
+        if (is_int($value)) {
+            return $value;
+        }
+
+        if (is_string($value) && preg_match('/^-?[0-9]+$/', trim($value)) === 1) {
+            return (int) trim($value);
+        }
+
+        throw new ConfigurationException(sprintf('Gatekeeper config "%s" must be an integer.', $field));
     }
 
     private function extractString(mixed $value, string $field): string

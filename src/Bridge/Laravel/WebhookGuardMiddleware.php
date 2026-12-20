@@ -7,10 +7,10 @@ namespace RizkyMiff\Gatekeeper\Bridge\Laravel;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use RizkyMiff\Gatekeeper\Bridge\HttpFoundationRequestMapper;
 use RizkyMiff\Gatekeeper\Exception\InFlightConflictException;
 use RizkyMiff\Gatekeeper\Exception\ReplayDetectedException;
 use RizkyMiff\Gatekeeper\Exception\VerificationFailedException;
-use RizkyMiff\Gatekeeper\WebhookRequest;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -33,7 +33,7 @@ final readonly class WebhookGuardMiddleware
      */
     public function handle(Request $request, Closure $next, string $guard = 'default'): Response
     {
-        $webhookRequest = self::toWebhookRequest($request);
+        $webhookRequest = HttpFoundationRequestMapper::toWebhookRequest($request);
         $resolvedGuard = $this->manager->guard($guard);
 
         try {
@@ -67,29 +67,5 @@ final readonly class WebhookGuardMiddleware
         }
 
         return $response;
-    }
-
-    private static function toWebhookRequest(Request $request): WebhookRequest
-    {
-        /** @var array<string, list<string>> $headers */
-        $headers = [];
-        foreach ($request->headers->all() as $name => $values) {
-            $filtered = [];
-            foreach ($values as $v) {
-                if (is_string($v)) {
-                    $filtered[] = $v;
-                }
-            }
-            if ($filtered !== []) {
-                $headers[(string) $name] = $filtered;
-            }
-        }
-
-        return new WebhookRequest(
-            rawBody: $request->getContent(),
-            headers: $headers,
-            method: $request->getMethod(),
-            uri: $request->getRequestUri(),
-        );
     }
 }

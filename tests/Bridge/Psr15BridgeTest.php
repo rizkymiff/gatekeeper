@@ -62,7 +62,9 @@ final class Psr15BridgeTest extends TestCase
         self::assertSame(401, $res3->getStatusCode());
 
         // 500 releases lock so retry passes
-        $req500 = new ServerRequest('POST', '/webhook', ['X-Signature' => $sig, 'Webhook-Id' => 'psr_500'], $body);
+        $body500 = '{"event":"psr15.500"}';
+        $sig500 = hash_hmac('sha256', $body500, self::SECRET);
+        $req500 = new ServerRequest('POST', '/webhook', ['X-Signature' => $sig500], $body500);
         $errHandler = new class ($factory) implements RequestHandlerInterface {
             public function __construct(private readonly Psr17Factory $factory)
             {

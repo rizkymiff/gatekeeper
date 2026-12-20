@@ -110,4 +110,27 @@ final class CoreValueObjectsTest extends TestCase
         $systemClock = new SystemClock();
         self::assertGreaterThan(1700000000, $systemClock->now()->getTimestamp());
     }
+
+    public function testWebhookRequestFromGlobalsReadsServerFallbackHeadersMethodAndUri(): void
+    {
+        $backup = $_SERVER;
+        $_SERVER = [
+            'HTTP_X_SIGNATURE' => 'sig_from_server',
+            'CONTENT_TYPE' => 'application/json',
+            'CONTENT_LENGTH' => '12',
+            'REQUEST_METHOD' => 'PUT',
+            'REQUEST_URI' => '/webhooks/test',
+        ];
+
+        try {
+            $req = WebhookRequest::fromGlobals();
+            self::assertSame('sig_from_server', $req->header('X-Signature'));
+            self::assertSame('application/json', $req->header('Content-Type'));
+            self::assertSame('12', $req->header('Content-Length'));
+            self::assertSame('PUT', $req->method);
+            self::assertSame('/webhooks/test', $req->uri);
+        } finally {
+            $_SERVER = $backup;
+        }
+    }
 }

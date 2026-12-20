@@ -109,6 +109,10 @@ final class SymfonyCacheReplayStore implements ReplayStoreInterface
                 return;
             }
 
+            if ($this->lockFactory !== null) {
+                return;
+            }
+
             $this->pool->deleteItem($this->lockKey($key));
         } catch (Throwable $e) {
             throw new ReplayStoreException('Symfony replay store error during releaseLock: ' . $e->getMessage(), 0, $e);

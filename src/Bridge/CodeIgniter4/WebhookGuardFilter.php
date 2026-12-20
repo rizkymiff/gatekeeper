@@ -13,20 +13,18 @@ use RizkyMiff\Gatekeeper\Exception\ConfigurationException;
 use RizkyMiff\Gatekeeper\Exception\InFlightConflictException;
 use RizkyMiff\Gatekeeper\Exception\ReplayDetectedException;
 use RizkyMiff\Gatekeeper\Exception\VerificationFailedException;
-use RizkyMiff\Gatekeeper\VerificationResult;
-use RizkyMiff\Gatekeeper\WebhookGuard;
 use RizkyMiff\Gatekeeper\WebhookRequest;
 use WeakMap;
 
 final class WebhookGuardFilter implements FilterInterface
 {
-    /** @var WeakMap<RequestInterface, array{0: WebhookGuard, 1: VerificationResult}> */
+    /** @var WeakMap<RequestInterface, PendingLock> */
     private WeakMap $pending;
 
     public function __construct(
         private readonly ?GatekeeperConfig $config = null,
     ) {
-        /** @var WeakMap<RequestInterface, array{0: WebhookGuard, 1: VerificationResult}> $map */
+        /** @var WeakMap<RequestInterface, PendingLock> $map */
         $map = new WeakMap();
         $this->pending = $map;
     }
@@ -42,7 +40,7 @@ final class WebhookGuardFilter implements FilterInterface
 
         try {
             $result = $guard->begin(self::toWebhookRequest($request));
-            $this->pending[$request] = [$guard, $result];
+            $this->pending[$request] = new PendingLock($guard, $result);
 
             return null;
         } catch (VerificationFailedException $e) {
@@ -78,14 +76,15 @@ final class WebhookGuardFilter implements FilterInterface
             return null;
         }
 
-        [$guard, $result] = $this->pending[$request];
+        $pending = $this->pending[$request];
+        $pending->disarm();
         unset($this->pending[$request]);
 
         $status = $response->getStatusCode();
         if ($status >= 200 && $status < 300) {
-            $guard->commit($result);
+            $pending->guard->commit($pending->result);
         } else {
-            $guard->release($result);
+            $pending->guard->release($pending->result);
         }
 
         return null;

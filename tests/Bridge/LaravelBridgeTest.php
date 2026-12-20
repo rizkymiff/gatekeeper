@@ -12,9 +12,11 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use PHPUnit\Framework\TestCase;
+use RizkyMiff\Gatekeeper\Bridge\Laravel\GatekeeperServiceProvider;
 use RizkyMiff\Gatekeeper\Bridge\Laravel\GuardManager;
 use RizkyMiff\Gatekeeper\Bridge\Laravel\LaravelCacheReplayStore;
 use RizkyMiff\Gatekeeper\Bridge\Laravel\WebhookGuardMiddleware;
+use RizkyMiff\Gatekeeper\Exception\ConfigurationException;
 use RizkyMiff\Gatekeeper\Exception\ReplayStoreException;
 use RizkyMiff\Gatekeeper\Exception\VerificationFailedException;
 use RizkyMiff\Gatekeeper\Replay\ReplayStoreInterface;
@@ -118,7 +120,9 @@ final class LaravelBridgeTest extends TestCase
         self::assertSame(200, $res200->getStatusCode());
 
         // Exception thrown by controller releases lock so retry succeeds
-        $reqExc = $this->makeLaravelRequest($body, ['X-Signature' => $sig, 'Webhook-Id' => 'wh_lar_exc']);
+        $excBody = '{"event":"boom"}';
+        $excSig = hash_hmac('sha256', $excBody, self::SECRET);
+        $reqExc = $this->makeLaravelRequest($excBody, ['X-Signature' => $excSig]);
         try {
             $middleware->handle($reqExc, static function (): Response {
                 throw new RuntimeException('Controller boom');
@@ -279,12 +283,11 @@ final class LaravelBridgeTest extends TestCase
         $r3 = $this->makeLaravelRequest('{"n":3}', ['X-Alpha-Sig' => 'wrong']);
         self::assertSame(401, $middleware->handle($r3, static fn (): Response => new Response('ok', 200), 'alpha')->getStatusCode());
 
-        // r1 replay still rejected, r4 new id still passes
+        // r1 replay still rejected, r4 new payload still passes
         self::assertSame(409, $middleware->handle($r1, static fn (): Response => new Response('ok', 200), 'alpha')->getStatusCode());
 
-        $r4 = $this->makeLaravelRequest('{"n":1}', [
-            'X-Alpha-Sig' => hash_hmac('sha256', '{"n":1}', 'secret_alpha'),
-            'Webhook-Id' => 'oct_2',
+        $r4 = $this->makeLaravelRequest('{"n":4}', [
+            'X-Alpha-Sig' => hash_hmac('sha256', '{"n":4}', 'secret_alpha'),
         ]);
         self::assertSame(200, $middleware->handle($r4, static fn (): Response => new Response('ok', 200), 'alpha')->getStatusCode());
 
@@ -305,5 +308,109 @@ final class LaravelBridgeTest extends TestCase
 
         $this->expectException(ReplayStoreException::class);
         $store->has('k1');
+    }
+
+    public function testGuardManagerAcceptsNumericStringsFromEnvAndRejectsInvalidInt(): void
+    {
+        $manager = new GuardManager([
+            'guards' => [
+                'env_ok' => [
+                    'driver' => 'hmac',
+                    'secrets' => self::SECRET,
+                    'signature_header' => 'X-Signature',
+                    'timestamp_header' => 'X-Timestamp',
+                    'timestamp_tolerance' => '10',
+                    'replay_cache' => [
+                        'enabled' => true,
+                        'ttl' => '120',
+                        'lock_ttl' => '15',
+                    ],
+                ],
+                'env_bad' => [
+                    'driver' => 'hmac',
+                    'secrets' => self::SECRET,
+                    'timestamp_tolerance' => 'not-a-number',
+                    'replay_cache' => ['enabled' => false],
+                ],
+            ],
+        ], $this->makeCacheFactory());
+
+        $guard = $manager->guard('env_ok');
+        $staleTs = (string) (time() - 60);
+        $body = '{"ok":true}';
+        $sig = hash_hmac('sha256', "{$staleTs}.{$body}", self::SECRET);
+        $res = $guard->verify(new \RizkyMiff\Gatekeeper\WebhookRequest($body, [
+            'X-Signature' => $sig,
+            'X-Timestamp' => $staleTs,
+        ]));
+        self::assertFalse($res->valid);
+        self::assertSame(\RizkyMiff\Gatekeeper\FailureReason::TimestampExpired, $res->reason);
+
+        $this->expectException(ConfigurationException::class);
+        $manager->guard('env_bad');
+    }
+
+    public function testServiceProviderRegistersGuardManagerAndAliasesMiddleware(): void
+    {
+        $configStore = new class () {
+            /** @var array<string, mixed> */
+            public array $items = [];
+
+            public function get(string $key, mixed $default = null): mixed
+            {
+                return $this->items[$key] ?? $default;
+            }
+
+            public function set(string $key, mixed $value): void
+            {
+                $this->items[$key] = $value;
+            }
+        };
+        $router = new class () {
+            /** @var array<string, string> */
+            public array $aliases = [];
+
+            public function aliasMiddleware(string $name, string $class): void
+            {
+                $this->aliases[$name] = $class;
+            }
+        };
+        $cacheFactory = $this->makeCacheFactory();
+
+        /** @var array<string, mixed> $instances */
+        $instances = [
+            'config' => $configStore,
+            'router' => $router,
+            CacheFactory::class => $cacheFactory,
+        ];
+        /** @var array<string, \Closure> $singletons */
+        $singletons = [];
+
+        $app = $this->createMock(\Illuminate\Contracts\Foundation\Application::class);
+        $app->method('runningInConsole')->willReturn(false);
+        $app->method('bound')->willReturnCallback(static fn (string $abstract): bool => isset($instances[$abstract]) || isset($singletons[$abstract]));
+        $app->method('singleton')->willReturnCallback(static function (string $abstract, mixed $concrete) use (&$singletons): void {
+            if ($concrete instanceof \Closure) {
+                $singletons[$abstract] = $concrete;
+            }
+        });
+        $app->method('make')->willReturnCallback(static function (string $abstract) use (&$instances, &$singletons, $app): mixed {
+            if (isset($instances[$abstract])) {
+                return $instances[$abstract];
+            }
+            if (isset($singletons[$abstract])) {
+                return $instances[$abstract] = ($singletons[$abstract])($app);
+            }
+
+            return null;
+        });
+
+        $provider = new GatekeeperServiceProvider($app);
+        $provider->register();
+        $provider->boot();
+
+        self::assertInstanceOf(GuardManager::class, $app->make(GuardManager::class));
+        self::assertSame(WebhookGuardMiddleware::class, $router->aliases['gatekeeper'] ?? null);
+        self::assertIsArray($configStore->get('gatekeeper'));
     }
 }

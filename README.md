@@ -1,6 +1,6 @@
 # `rizkymiff/gatekeeper`
 
-> *Sequence 5 · Gatekeeper* — Zero-dependency PHP 8.2+ generic inbound webhook signature guard and failover-safe, mark-on-success replay-cache with thin native bridges for **Laravel (Octane-safe)**, **Symfony**, **CodeIgniter 4**, and **PSR-15**.
+> *Sequence 5 · Gatekeeper*: Zero-dependency PHP 8.2+ generic inbound webhook signature guard and failover-safe, mark-on-success replay-cache with thin native bridges for **Laravel (Octane-safe)**, **Symfony**, **CodeIgniter 4**, and **PSR-15**.
 
 ## Why Gatekeeper?
 
@@ -14,19 +14,15 @@
 - **Mark-on-success Replay-Cache (Failover-Safe & Fail-Closed):**
   - Acquires a short in-flight lock during handler execution.
   - Commits the replay key **only when the handler succeeds (`2xx`)**; releases the lock on `5xx` or uncaught exceptions so legitimate provider retries succeed.
-  - **Failover-safe manual resends:** Replay keys are derived from delivery ID headers (e.g. `Webhook-Id`, `X-Delivery-Id`) or `timestamp + signature` — **never raw body content alone** — so manual resends with identical payloads and fresh delivery IDs/timestamps are never falsely blocked. For exact-ID resends, call `$store->forget($key)`.
+  - **Failover-safe manual resends:** Replay keys are derived from verified `timestamp + signature` by default (or explicitly opted-in signed delivery ID headers), **never raw body content alone**. Manual resends with identical payloads and fresh timestamps/signatures are never falsely blocked. For exact-signature or exact-ID resends, call `$store->forget($key)`.
   - **Fail-closed:** Backing store outages throw `ReplayStoreException` (HTTP `500`), prompting providers to retry once cache/Redis recovers.
 - **Native Framework Bridges:** Laravel (Octane-safe), Symfony (`#[VerifyWebhook]` attribute + subscriber), CodeIgniter 4 (`FilterInterface`), and PSR-15.
-
----
 
 ## Installation
 
 ```bash
 composer require rizkymiff/gatekeeper
 ```
-
----
 
 ## Quickstart
 
@@ -111,23 +107,19 @@ use RizkyMiff\Gatekeeper\Bridge\Psr15\WebhookGuardMiddleware;
 $middleware = new WebhookGuardMiddleware($guard, $psr17ResponseFactory);
 ```
 
----
-
 ## Failover & Manual Resends
 
 If a webhook returns `200 OK` due to a controller bug and you later ask the provider to resend it:
-1. **Provider resends with a new delivery ID or fresh timestamp+signature (most providers):** Gatekeeper automatically allows it even though the body payload is identical.
-2. **Provider resends with the exact same delivery ID:** Unblock that specific delivery key explicitly:
+1. **Provider resends with a fresh timestamp+signature (most providers):** Gatekeeper automatically allows it even though the body payload is identical.
+2. **Provider resends with the exact same signed delivery ID or signature:** Unblock that specific key explicitly:
    ```php
-   $guard->replayStore()?->forget('id:' . hash('sha256', 'webhook-id:evt_12345'));
+   $guard->replayStore()?->forget($result->replayKey);
    ```
 
 ### Security & Concurrency Notes
 
-- **Delivery ID headers (`DefaultReplayKeyResolver`):** Only configure `idHeaders` that your webhook provider includes in its signed payload. If your provider signs only the body/timestamp and not `Webhook-Id` / `X-Delivery-Id`, pass `new DefaultReplayKeyResolver(idHeaders: [])` so Gatekeeper derives replay keys from the verified `timestamp + signature`.
+- **Delivery ID headers (`DefaultReplayKeyResolver`):** By default `idHeaders` is empty (`[]`) so Gatekeeper derives replay keys strictly from the verified `timestamp + signature`. Only pass `idHeaders` (e.g. `new DefaultReplayKeyResolver(idHeaders: ['webhook-id'])`) when your provider includes that header in its signed payload.
 - **Atomic in-flight locking:** `LaravelCacheReplayStore` (via `Cache::add`) and `SymfonyCacheReplayStore` (when passed a Symfony `LockFactory`) provide atomic in-flight locks. `Psr16ReplayStore` and `CodeIgniterCacheReplayStore` rely on interfaces without atomic add-if-absent and offer best-effort in-flight locking.
-
----
 
 ## Testing & Static Analysis
 
@@ -139,4 +131,4 @@ vendor/bin/phpstan analyse
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

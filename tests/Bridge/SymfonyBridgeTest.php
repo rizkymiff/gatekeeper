@@ -96,12 +96,14 @@ final class SymfonyBridgeTest extends TestCase
         self::assertSame(401, $res3->getStatusCode());
 
         // 4. 500 response releases lock -> retry succeeds
-        $req4 = $this->makeRequest($body, ['X-Signature' => $sig, 'Webhook-Id' => 'sf_500']);
+        $body500 = '{"event":"sf.500"}';
+        $sig500 = hash_hmac('sha256', $body500, self::SECRET);
+        $req4 = $this->makeRequest($body500, ['X-Signature' => $sig500]);
         $ctrlEvent4 = new ControllerEvent($kernel, [$controller, 'handle'], $req4, HttpKernelInterface::MAIN_REQUEST);
         $subscriber->onController($ctrlEvent4);
         $subscriber->onResponse(new ResponseEvent($kernel, $req4, HttpKernelInterface::MAIN_REQUEST, new Response('err', 500)));
 
-        $req4Retry = $this->makeRequest($body, ['X-Signature' => $sig, 'Webhook-Id' => 'sf_500']);
+        $req4Retry = $this->makeRequest($body500, ['X-Signature' => $sig500]);
         $ctrlEvent4Retry = new ControllerEvent($kernel, [$controller, 'handle'], $req4Retry, HttpKernelInterface::MAIN_REQUEST);
         $subscriber->onController($ctrlEvent4Retry);
         $res4Retry = ($ctrlEvent4Retry->getController())();
@@ -109,12 +111,14 @@ final class SymfonyBridgeTest extends TestCase
         self::assertSame(200, $res4Retry->getStatusCode());
 
         // 5. Exception releases lock -> retry succeeds
-        $req5 = $this->makeRequest($body, ['X-Signature' => $sig, 'Webhook-Id' => 'sf_exc']);
+        $bodyExc = '{"event":"sf.exc"}';
+        $sigExc = hash_hmac('sha256', $bodyExc, self::SECRET);
+        $req5 = $this->makeRequest($bodyExc, ['X-Signature' => $sigExc]);
         $ctrlEvent5 = new ControllerEvent($kernel, [$controller, 'handle'], $req5, HttpKernelInterface::MAIN_REQUEST);
         $subscriber->onController($ctrlEvent5);
         $subscriber->onException(new ExceptionEvent($kernel, $req5, HttpKernelInterface::MAIN_REQUEST, new RuntimeException('boom')));
 
-        $req5Retry = $this->makeRequest($body, ['X-Signature' => $sig, 'Webhook-Id' => 'sf_exc']);
+        $req5Retry = $this->makeRequest($bodyExc, ['X-Signature' => $sigExc]);
         $ctrlEvent5Retry = new ControllerEvent($kernel, [$controller, 'handle'], $req5Retry, HttpKernelInterface::MAIN_REQUEST);
         $subscriber->onController($ctrlEvent5Retry);
         $res5Retry = ($ctrlEvent5Retry->getController())();
@@ -185,5 +189,29 @@ final class SymfonyBridgeTest extends TestCase
     {
         $events = WebhookGuardSubscriber::getSubscribedEvents();
         self::assertGreaterThanOrEqual(255, $events[\Symfony\Component\HttpKernel\KernelEvents::EXCEPTION][1]);
+    }
+
+    public function testSubscriberIgnoresSubRequests(): void
+    {
+        $guard = new WebhookGuard(new HmacVerifier(self::SECRET, 'X-Signature'));
+        $subscriber = new WebhookGuardSubscriber(new GuardRegistry(['default' => $guard]));
+        $kernel = $this->dummyKernel();
+
+        $controller = new class () {
+            #[VerifyWebhook('default')]
+            public function handle(): Response
+            {
+                return new Response('sub-ok', 200);
+            }
+        };
+
+        $req = $this->makeRequest('{}', ['X-Signature' => 'invalid']);
+        $subEvent = new ControllerEvent($kernel, [$controller, 'handle'], $req, HttpKernelInterface::SUB_REQUEST);
+        $subscriber->onController($subEvent);
+
+        $res = ($subEvent->getController())();
+        self::assertInstanceOf(Response::class, $res);
+        self::assertSame(200, $res->getStatusCode());
+        self::assertSame('sub-ok', $res->getContent());
     }
 }

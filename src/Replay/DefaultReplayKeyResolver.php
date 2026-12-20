@@ -13,14 +13,10 @@ final readonly class DefaultReplayKeyResolver implements ReplayKeyResolverInterf
     private array $idHeaders;
 
     /**
-     * @param list<string> $idHeaders
+     * @param list<string> $idHeaders Only include headers that your webhook provider signs.
      */
     public function __construct(
-        array $idHeaders = [
-            'webhook-id',
-            'x-webhook-id',
-            'x-delivery-id',
-        ],
+        array $idHeaders = [],
         private bool $fallbackToSignature = true,
     ) {
         $normalized = [];

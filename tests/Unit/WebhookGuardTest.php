@@ -205,12 +205,14 @@ final class WebhookGuardTest extends TestCase
         $req2 = $this->signedRequest($sameBody, deliveryId: 'deliv_2', timestamp: '1700000060');
         self::assertSame('ok', $guard->guard($req2, static fn (): string => 'ok'));
 
-        // 3. Failover resend with exact same delivery ID -> blocked until forget()
+        // 3. Failover resend with exact same timestamp & signature -> blocked until forget()
         $verifyRes = $guard->verify($req1);
         self::assertFalse($verifyRes->valid);
         self::assertSame(FailureReason::ReplayDetected, $verifyRes->reason);
 
-        $replayKey = 'id:' . hash('sha256', 'webhook-id:deliv_1');
+        $sig1 = $req1->header('X-Signature');
+        self::assertNotNull($sig1);
+        $replayKey = 'sig:' . hash('sha256', '1700000000:' . $sig1);
         $store->forget($replayKey);
         self::assertSame('ok', $guard->guard($req1, static fn (): string => 'ok'));
     }

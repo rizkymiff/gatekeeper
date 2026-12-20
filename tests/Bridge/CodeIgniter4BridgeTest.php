@@ -168,13 +168,58 @@ final class CodeIgniter4BridgeTest extends TestCase
         self::assertSame(401, $badRes->getStatusCode());
 
         // 4. 500 releases lock -> retry passes
-        $req4 = $this->makeCi4Request($body, ['X-Signature' => $sig, 'Webhook-Id' => 'ci4_500']);
+        $body500 = '{"event":"ci4.500"}';
+        $sig500 = hash_hmac('sha256', $body500, self::SECRET);
+        $req4 = $this->makeCi4Request($body500, ['X-Signature' => $sig500]);
         self::assertNull($filter->before($req4, ['default']));
         $filter->after($req4, $this->makeCi4Response(500), ['default']);
 
-        $req4Retry = $this->makeCi4Request($body, ['X-Signature' => $sig, 'Webhook-Id' => 'ci4_500']);
+        $req4Retry = $this->makeCi4Request($body500, ['X-Signature' => $sig500]);
         self::assertNull($filter->before($req4Retry, ['default']));
         $filter->after($req4Retry, $this->makeCi4Response(200), ['default']);
+    }
+
+    public function testFilterReleasesLockOnRequestTeardownWhenAfterIsSkipped(): void
+    {
+        $store = new CodeIgniterCacheReplayStore($this->makeInMemoryCi4Cache());
+        $guard = new WebhookGuard(new HmacVerifier(self::SECRET, 'X-Signature'), $store);
+        $config = new GatekeeperConfig(
+            guards: ['default' => static fn (): WebhookGuard => $guard],
+        );
+
+        $filter = new WebhookGuardFilter($config);
+        $body = '{"event":"ci4.crash"}';
+        $sig = hash_hmac('sha256', $body, self::SECRET);
+
+        // Use a plain Request subclass (not a PHPUnit mock, which TestCase retains until tearDown)
+        $uri = $this->createMock(\CodeIgniter\HTTP\URI::class);
+        $uri->method('__toString')->willReturn('https://example.test/webhooks/ci4');
+        $req1 = new class ($uri) extends \CodeIgniter\HTTP\Request {
+            public function __construct(private readonly \CodeIgniter\HTTP\URI $stubUri)
+            {
+            }
+
+            public function getMethod(): string
+            {
+                return 'POST';
+            }
+
+            public function getUri(): \CodeIgniter\HTTP\URI
+            {
+                return $this->stubUri;
+            }
+        };
+        $req1->setBody($body);
+        $req1->setHeader('X-Signature', $sig);
+
+        // Simulate controller exception: before() runs, after() never runs, request is freed
+        self::assertNull($filter->before($req1, ['default']));
+        unset($req1);
+
+        // Immediate retry must succeed instead of hitting 409 InFlightConflict
+        $reqRetry = $this->makeCi4Request($body, ['X-Signature' => $sig]);
+        self::assertNull($filter->before($reqRetry, ['default']));
+        $filter->after($reqRetry, $this->makeCi4Response(200), ['default']);
     }
 
     public function testFilterPropagatesReplayStoreExceptionFailClosed(): void

@@ -11,9 +11,23 @@ use RizkyMiff\Gatekeeper\WebhookRequest;
 
 final class DefaultReplayKeyResolverTest extends TestCase
 {
-    public function testPrefersDeliveryIdHeaderInPriorityOrder(): void
+    public function testIgnoresUnsignedDeliveryIdHeadersByDefault(): void
     {
         $resolver = new DefaultReplayKeyResolver();
+        $result = VerificationResult::passed(timestamp: 1700000000, signature: 'sig123');
+
+        $req = new WebhookRequest('{"a":1}', [
+            'X-Delivery-Id' => 'deliv_2',
+            'Webhook-Id' => 'wh_1',
+        ]);
+
+        $key = $resolver->resolve($req, $result);
+        self::assertSame('sig:' . hash('sha256', '1700000000:sig123'), $key);
+    }
+
+    public function testPrefersExplicitlyConfiguredDeliveryIdHeadersInPriorityOrder(): void
+    {
+        $resolver = new DefaultReplayKeyResolver(idHeaders: ['webhook-id', 'x-delivery-id']);
         $result = VerificationResult::passed(timestamp: 1700000000, signature: 'sig123');
 
         $req = new WebhookRequest('{"a":1}', [

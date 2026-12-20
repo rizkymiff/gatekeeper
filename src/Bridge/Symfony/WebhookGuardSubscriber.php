@@ -8,13 +8,13 @@ use Closure;
 use ReflectionClass;
 use ReflectionFunction;
 use ReflectionMethod;
+use RizkyMiff\Gatekeeper\Bridge\HttpFoundationRequestMapper;
 use RizkyMiff\Gatekeeper\Bridge\Symfony\Attribute\VerifyWebhook;
 use RizkyMiff\Gatekeeper\Exception\InFlightConflictException;
 use RizkyMiff\Gatekeeper\Exception\ReplayDetectedException;
 use RizkyMiff\Gatekeeper\Exception\VerificationFailedException;
 use RizkyMiff\Gatekeeper\VerificationResult;
 use RizkyMiff\Gatekeeper\WebhookGuard;
-use RizkyMiff\Gatekeeper\WebhookRequest;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -51,6 +51,10 @@ final readonly class WebhookGuardSubscriber implements EventSubscriberInterface
 
     public function onController(ControllerEvent $event): void
     {
+        if (!$event->isMainRequest()) {
+            return;
+        }
+
         $attribute = $this->resolveAttribute($event->getController());
         if ($attribute === null) {
             return;
@@ -60,7 +64,7 @@ final readonly class WebhookGuardSubscriber implements EventSubscriberInterface
         $guard = $this->registry->get($attribute->guard);
 
         try {
-            $result = $guard->begin(self::toWebhookRequest($request));
+            $result = $guard->begin(HttpFoundationRequestMapper::toWebhookRequest($request));
             $request->attributes->set(self::ATTR_PENDING, [$guard, $result]);
         } catch (VerificationFailedException $e) {
             $response = $this->buildFailureResponse($e, $request);
@@ -70,6 +74,10 @@ final readonly class WebhookGuardSubscriber implements EventSubscriberInterface
 
     public function onResponse(ResponseEvent $event): void
     {
+        if (!$event->isMainRequest()) {
+            return;
+        }
+
         $pending = $this->popPending($event->getRequest());
         if ($pending === null) {
             return;
@@ -86,6 +94,10 @@ final readonly class WebhookGuardSubscriber implements EventSubscriberInterface
 
     public function onException(ExceptionEvent $event): void
     {
+        if (!$event->isMainRequest()) {
+            return;
+        }
+
         $pending = $this->popPending($event->getRequest());
         if ($pending === null) {
             return;
@@ -170,29 +182,5 @@ final readonly class WebhookGuardSubscriber implements EventSubscriberInterface
             'error' => $e->result->reason !== null ? $e->result->reason->value : 'verification_failed',
             'message' => $e->getMessage(),
         ], $status);
-    }
-
-    private static function toWebhookRequest(Request $request): WebhookRequest
-    {
-        /** @var array<string, list<string>> $headers */
-        $headers = [];
-        foreach ($request->headers->all() as $name => $values) {
-            $filtered = [];
-            foreach ($values as $v) {
-                if (is_string($v)) {
-                    $filtered[] = $v;
-                }
-            }
-            if ($filtered !== []) {
-                $headers[(string) $name] = $filtered;
-            }
-        }
-
-        return new WebhookRequest(
-            rawBody: $request->getContent(),
-            headers: $headers,
-            method: $request->getMethod(),
-            uri: $request->getRequestUri(),
-        );
     }
 }
