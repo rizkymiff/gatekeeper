@@ -1,0 +1,27 @@
+name: Feature Request
+description: Propose a new verifier, bridge improvement, or capability
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What real-world webhook verification or replay-protection problem does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the API or behavior you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Any workarounds or custom VerifierInterface / ReplayStoreInterface implementations you tried.
+    validations:
+      required: false

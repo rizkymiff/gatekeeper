@@ -1,0 +1,37 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Gatekeeper
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description
+      description: Concise description of the bug.
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Environment
+      description: Gatekeeper version, PHP version, and framework/bridge (if any).
+      placeholder: "e.g. gatekeeper v1.0.0, PHP 8.3, Laravel 11 + Octane"
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal code snippet or webhook headers/payload that trigger the bug (redact real secrets).
+      render: php
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+      description: What you expected to happen and what happened instead.
+    validations:
+      required: true
