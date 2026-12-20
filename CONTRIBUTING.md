@@ -32,6 +32,23 @@ vendor/bin/phpstan analyse
 - **Backward compatibility:** Do not introduce breaking changes to public classes, interfaces, or method signatures on `1.x`.
 - **Small, focused PRs:** Keep each pull request scoped to a single bug fix or feature.
 
+## Commit Messages
+
+Follow [Conventional Commits](https://www.conventionalcommits.org/) with a short, imperative subject line (72 characters or fewer):
+
+```text
+<type>(<optional scope>): <short summary>
+```
+
+Allowed types: `feat`, `fix`, `refactor`, `test`, `docs`, `ci`, `chore`.
+
+Examples:
+- `fix(hmac): reject empty signature headers before decoding`
+- `feat(laravel): support custom replay key resolver in config`
+- `docs: clarify failover resend flow in README`
+
+Keep commit messages self-contained: explain *what* changed and *why* when context is not obvious from the diff.
+
 ## Submitting a Pull Request
 
 1. Fork the repository and create a branch from `main`.
