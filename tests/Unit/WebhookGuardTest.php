@@ -43,6 +43,14 @@ final class WebhookGuardTest extends TestCase
         return new WebhookRequest($body, $headers);
     }
 
+    /**
+     * @return \Closure(): int
+     */
+    private function statusHandler(int $status): \Closure
+    {
+        return static fn (): int => $status;
+    }
+
     public function testStatelessGuardPassesValidWebhookWithoutReplayStore(): void
     {
         $guard = new WebhookGuard(new HmacVerifier(self::SECRET, 'X-Signature'));
@@ -66,11 +74,11 @@ final class WebhookGuardTest extends TestCase
         $guard = new WebhookGuard(new HmacVerifier(self::SECRET, 'X-Signature'), $store);
         $req = $this->signedRequest('{"id":1}', deliveryId: 'evt_100');
 
-        $out = $guard->guard($req, static fn (): int => 200, static fn (mixed $r): bool => $r === 200);
+        $out = $guard->guard($req, $this->statusHandler(200), static fn (int $r): bool => $r === 200);
         self::assertSame(200, $out);
 
         $this->expectException(ReplayDetectedException::class);
-        $guard->guard($req, static fn (): int => 200, static fn (mixed $r): bool => $r === 200);
+        $guard->guard($req, $this->statusHandler(200), static fn (int $r): bool => $r === 200);
     }
 
     public function testMarkOnSuccessReleasesLockWhenShouldCommitReturnsFalse(): void
@@ -80,16 +88,16 @@ final class WebhookGuardTest extends TestCase
         $req = $this->signedRequest('{"id":2}', deliveryId: 'evt_500');
 
         // First attempt returns 500 -> lock released, NOT committed
-        $first = $guard->guard($req, static fn (): int => 500, static fn (mixed $r): bool => $r === 200);
+        $first = $guard->guard($req, $this->statusHandler(500), static fn (int $r): bool => $r === 200);
         self::assertSame(500, $first);
 
         // Provider retries -> succeeds and commits
-        $retry = $guard->guard($req, static fn (): int => 200, static fn (mixed $r): bool => $r === 200);
+        $retry = $guard->guard($req, $this->statusHandler(200), static fn (int $r): bool => $r === 200);
         self::assertSame(200, $retry);
 
         // Third attempt -> blocked as replay
         $this->expectException(ReplayDetectedException::class);
-        $guard->guard($req, static fn (): int => 200, static fn (mixed $r): bool => $r === 200);
+        $guard->guard($req, $this->statusHandler(200), static fn (int $r): bool => $r === 200);
     }
 
     public function testReleasesLockAndRethrowsOriginalExceptionEvenWhenReleaseLockFails(): void

@@ -60,11 +60,10 @@ final readonly class WebhookRequest
         /** @var array<string, string> $headers */
         $headers = [];
         if (function_exists('getallheaders')) {
-            /** @var array<string, string>|false $all */
             $all = getallheaders();
             if (is_array($all)) {
                 foreach ($all as $name => $value) {
-                    $headers[(string) $name] = (string) $value;
+                    $headers[(string) $name] = is_scalar($value) ? (string) $value : '';
                 }
             }
         }

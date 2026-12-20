@@ -15,7 +15,7 @@ use RizkyMiff\Gatekeeper\WebhookRequest;
 
 final readonly class Ed25519Verifier implements VerifierInterface
 {
-    /** @var non-empty-list<string> */
+    /** @var non-empty-list<non-empty-string> */
     private array $publicKeys;
     private ClockInterface $clock;
 
@@ -63,7 +63,7 @@ final readonly class Ed25519Verifier implements VerifierInterface
         $decodedKeys = [];
         foreach ($list as $key) {
             $rawKey = $keyEncoding === 'raw' ? $key : VerifierHelpers::decodeBinary(trim($key), $keyEncoding);
-            if ($rawKey === null || strlen($rawKey) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
+            if ($rawKey === null || $rawKey === '' || strlen($rawKey) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
                 throw new ConfigurationException('Invalid Ed25519 public key (expected 32 bytes).');
             }
             $decodedKeys[] = $rawKey;

@@ -124,7 +124,7 @@ final readonly class WebhookGuardSubscriber implements EventSubscriberInterface
 
     private function resolveAttribute(callable $controller): ?VerifyWebhook
     {
-        if (is_array($controller) && count($controller) === 2 && (is_object($controller[0]) || is_string($controller[0]))) {
+        if (is_array($controller) && count($controller) === 2 && (is_object($controller[0]) || (is_string($controller[0]) && class_exists($controller[0])))) {
             $method = new ReflectionMethod($controller[0], $controller[1]);
             $methodAttrs = $method->getAttributes(VerifyWebhook::class);
             if ($methodAttrs !== []) {
